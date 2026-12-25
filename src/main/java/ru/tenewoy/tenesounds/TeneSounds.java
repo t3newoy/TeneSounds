@@ -41,6 +41,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
     private byte[] resourcePackHash;
     private Playback activePlayback;
     private final Map<UUID, Location> menuOrigins = new HashMap<>();
+    private final Map<UUID, UUID> menuCarriers = new HashMap<>();
 
     private static final class Playback {
         final Location origin;
@@ -253,15 +254,54 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         Files.createDirectories(soundsDir);
         Files.createDirectories(generatedPack.resolve("assets/tenesounds/items"));
         Files.createDirectories(generatedPack.resolve("assets/tenesounds/models/item"));
+        Files.createDirectories(generatedPack.resolve("assets/tenesounds/models/block"));
+        Files.createDirectories(generatedPack.resolve("assets/tenesounds/textures/block"));
+        Files.createDirectories(generatedPack.resolve("assets/minecraft/models/block"));
         Files.createDirectories(generatedPack.resolve("assets/tenesounds/textures/item"));
         Files.writeString(generatedPack.resolve("assets/tenesounds/items/speaker.json"),
                 "{\n  \"model\": { \"type\": \"minecraft:model\", \"model\": \"tenesounds:item/speaker\" }\n}\n",
                 StandardCharsets.UTF_8);
-        Files.writeString(generatedPack.resolve("assets/tenesounds/models/item/speaker.json"),
-                "{\n  \"parent\": \"minecraft:item/generated\",\n  \"textures\": { \"layer0\": \"tenesounds:item/speaker\" }\n}\n",
-                StandardCharsets.UTF_8);
+        String speakerModel = """
+                {
+                  "textures": {
+                    "body": "minecraft:block/black_concrete",
+                    "panel": "minecraft:block/gray_concrete",
+                    "grille": "minecraft:block/light_gray_concrete",
+                    "purple": "minecraft:block/purple_concrete",
+                    "cyan": "minecraft:block/cyan_concrete",
+                    "front": "tenesounds:item/speaker"
+                  },
+                  "elements": [
+                    {"from":[1,1,3],"to":[15,14,13],"faces":{"north":{"texture":"#body"},"south":{"texture":"#body"},"east":{"texture":"#body"},"west":{"texture":"#body"},"up":{"texture":"#body"},"down":{"texture":"#body"}}},
+                    {"from":[2,2,2],"to":[14,13,3],"faces":{"north":{"texture":"#front","uv":[0,0,16,16]},"south":{"texture":"#panel"},"east":{"texture":"#panel"},"west":{"texture":"#panel"},"up":{"texture":"#panel"},"down":{"texture":"#panel"}}},
+                    {"from":[3,3,1],"to":[13,12,2],"faces":{"north":{"texture":"#grille"},"south":{"texture":"#panel"},"east":{"texture":"#panel"},"west":{"texture":"#panel"},"up":{"texture":"#panel"},"down":{"texture":"#panel"}}},
+                    {"from":[4,4,0],"to":[12,11,1],"faces":{"north":{"texture":"#purple"},"south":{"texture":"#panel"},"east":{"texture":"#panel"},"west":{"texture":"#panel"},"up":{"texture":"#panel"},"down":{"texture":"#panel"}}},
+                    {"from":[5,5,0],"to":[11,10,1],"faces":{"north":{"texture":"#grille"},"south":{"texture":"#panel"},"east":{"texture":"#panel"},"west":{"texture":"#panel"},"up":{"texture":"#panel"},"down":{"texture":"#panel"}}},
+                    {"from":[5,14,5],"to":[11,16,11],"faces":{"north":{"texture":"#cyan"},"south":{"texture":"#cyan"},"east":{"texture":"#cyan"},"west":{"texture":"#cyan"},"up":{"texture":"#cyan"},"down":{"texture":"#cyan"}}},
+                    {"from":[2,5,5],"to":[3,10,11],"faces":{"north":{"texture":"#cyan"},"south":{"texture":"#cyan"},"east":{"texture":"#cyan"},"west":{"texture":"#cyan"},"up":{"texture":"#cyan"},"down":{"texture":"#cyan"}}},
+                    {"from":[13,5,5],"to":[14,10,11],"faces":{"north":{"texture":"#purple"},"south":{"texture":"#purple"},"east":{"texture":"#purple"},"west":{"texture":"#purple"},"up":{"texture":"#purple"},"down":{"texture":"#purple"}}}
+                  ],
+                  "display": {
+                    "thirdperson_righthand":{"rotation":[75,45,0],"translation":[0,2.5,0],"scale":[0.55,0.55,0.55]},
+                    "firstperson_righthand":{"rotation":[0,45,0],"translation":[0,0,0],"scale":[0.45,0.45,0.45]},
+                    "firstperson_lefthand":{"rotation":[0,225,0],"translation":[0,0,0],"scale":[0.45,0.45,0.45]},
+                    "gui":{"rotation":[25,225,0],"scale":[0.9,0.9,0.9]},
+                    "ground":{"translation":[0,3,0],"scale":[0.5,0.5,0.5]},
+                    "fixed":{"rotation":[0,180,0],"scale":[0.75,0.75,0.75]}
+                  }
+                }
+                """;
+        Files.writeString(generatedPack.resolve("assets/tenesounds/models/item/speaker.json"), speakerModel, StandardCharsets.UTF_8);
+        Files.writeString(generatedPack.resolve("assets/tenesounds/models/block/speaker.json"),
+                speakerModel.replace("\\"front\\": \\"tenesounds:item/speaker\\"","\\"front\\": \\"tenesounds:block/speaker\\"").replaceFirst(",\\s*\\"display\\"\\s*:\\s*\\{[\\s\\S]*?\\n  }",""), StandardCharsets.UTF_8);
+        Files.writeString(generatedPack.resolve("assets/minecraft/models/block/jukebox.json"),
+                "{\\"parent\\":\\"tenesounds:block/speaker\\"}", StandardCharsets.UTF_8);
         try (InputStream texture = getResource("speaker.png")) {
-            if (texture != null) Files.copy(texture, generatedPack.resolve("assets/tenesounds/textures/item/speaker.png"), StandardCopyOption.REPLACE_EXISTING);
+            if (texture != null) {
+                Files.copy(texture, generatedPack.resolve("assets/tenesounds/textures/item/speaker.png"), StandardCopyOption.REPLACE_EXISTING);
+                Files.copy(generatedPack.resolve("assets/tenesounds/textures/item/speaker.png"),
+                        generatedPack.resolve("assets/tenesounds/textures/block/speaker.png"), StandardCopyOption.REPLACE_EXISTING);
+            }
         }
         Files.writeString(generatedPack.resolve("pack.mcmeta"),
                 "{\n  \"pack\": {\n    \"min_format\": 75,\n    \"max_format\": 75,\n    \"description\": \"TeneSounds custom music\"\n  }\n}\n",
@@ -388,20 +428,20 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
 
     @EventHandler(ignoreCancelled = true)
     public void onSpeakerUse(PlayerInteractEvent event) {
-        if (event.getHand() != EquipmentSlot.HAND) return;
         Action action = event.getAction();
         if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
         Block clicked = event.getClickedBlock();
         if (clicked != null && isSpeakerBlock(clicked)) {
+            if (event.getHand() != EquipmentSlot.HAND) return;
             event.setCancelled(true);
-            openMenu(event.getPlayer(), clicked.getLocation().add(0.5, 0.5, 0.5));
+            openMenu(event.getPlayer(), clicked.getLocation().add(0.5, 0.5, 0.5), false);
             return;
         }
         ItemStack held = event.getItem();
         if (!isSpeaker(held)) return;
         if (action == Action.RIGHT_CLICK_AIR) {
             event.setCancelled(true);
-            openMenu(event.getPlayer(), event.getPlayer().getLocation());
+            openMenu(event.getPlayer(), event.getPlayer().getLocation(), true);
             return;
         }
         if (clicked == null || event.getBlockFace() == null) return;
@@ -454,8 +494,10 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         }, 20L);
     }
 
-    private void openMenu(Player player, Location origin) {
+    private void openMenu(Player player, Location origin, boolean followsCarrier) {
         menuOrigins.put(player.getUniqueId(), origin.clone());
+        if (followsCarrier) menuCarriers.put(player.getUniqueId(), player.getUniqueId());
+        else menuCarriers.remove(player.getUniqueId());
         int rows = Math.max(1, Math.min(6, getConfig().getInt("menu.rows", 3)));
         Inventory inventory = Bukkit.createInventory(null, rows * 9, menuTitle);
         int slot = 0;
@@ -522,7 +564,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
                 scheduleTrackEnd(current);
             } else if (slot == control + 5) playTrack(current, current.trackIndex + 1);
             else if (slot == control + 7) stopPlayback();
-            openMenu(player, current.origin);
+            openMenu(player, current.origin, current.carrierId != null);
             return;
         }
         if (clicked.getType() == Material.BARRIER) {
@@ -547,9 +589,8 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         if (trackIndex < 0) return;
         String soundId = selected.get("sound").toString();
         Location origin = menuOrigins.remove(player.getUniqueId());
-        boolean carried = isSpeaker(player.getInventory().getItemInMainHand()) || isSpeaker(player.getInventory().getItemInOffHand());
-        UUID carrierId = carried ? player.getUniqueId() : null;
-        if (origin == null || carried) origin = player.getLocation();
+        UUID carrierId = menuCarriers.remove(player.getUniqueId());
+        if (origin == null) origin = player.getLocation();
         double radius = Math.max(1.0, getConfig().getDouble("speaker.radius", 15.0));
         float volume = (float) Math.max(0.0, getConfig().getDouble("speaker.volume", 1.0));
         float pitch = (float) Math.max(0.5, Math.min(2.0, getConfig().getDouble("speaker.pitch", 1.0)));
