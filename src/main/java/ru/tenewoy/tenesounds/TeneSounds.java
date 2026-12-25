@@ -18,6 +18,10 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import ws.schild.jave.Encoder;
+import ws.schild.jave.MultimediaObject;
+import ws.schild.jave.encode.AudioAttributes;
+import ws.schild.jave.encode.EncodingAttributes;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +34,7 @@ import java.util.zip.ZipOutputStream;
 public final class TeneSounds extends JavaPlugin implements Listener, CommandExecutor {
     private final MiniMessage mini = MiniMessage.miniMessage();
     private final Map<String, String> customSongs = new LinkedHashMap<>();
+    private final Map<String, Path> customSongFiles = new HashMap<>();
     private NamespacedKey speakerKey, songKey;
     private Component menuTitle;
     private Path songsFolder, generatedPack, generatedZip;
@@ -77,7 +82,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         }
         getServer().getPluginManager().registerEvents(this, this);
         Objects.requireNonNull(getCommand("tenesounds")).setExecutor(this);
-        getLogger().info("TeneSounds enabled. Put .ogg files in " + songsFolder);
+        getLogger().info("TeneSounds enabled. Put .ogg and .mp3 files in " + songsFolder);
     }
 
     @Override public void onDisable() { stopPlayback(); }
@@ -144,7 +149,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         Object idObj = songs.get(index).get("id");
         String id = idObj == null ? "" : idObj.toString();
         if (id.startsWith("custom_")) {
-            Path file = songsFolder.resolve(id.substring("custom_".length()) + ".ogg");
+            Path file = customSongFiles.getOrDefault(id, songsFolder.resolve(id.substring("custom_".length()) + ".ogg"));
             try { return Math.max(1L, Math.round(readOggDuration(file))); }
             catch (Exception ignored) { return 0; }
         }
@@ -218,6 +223,14 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
 
     private void rebuildResourcePack() throws Exception {
         customSongs.clear();
+        customSongFiles.clear();
+        Path convertedDir = songsFolder.resolve("converted-mp3");
+        if (Files.exists(convertedDir)) {
+            try (var oldFiles = Files.list(convertedDir)) {
+                for (Path old : oldFiles.toList()) Files.deleteIfExists(old);
+            }
+        }
+        Files.createDirectories(convertedDir);
         if (Files.exists(generatedPack)) {
             try (var paths = Files.walk(generatedPack)) {
                 paths.sorted(Comparator.reverseOrder()).filter(p -> !p.equals(generatedPack)).forEach(p -> {
@@ -244,23 +257,41 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
                 StandardCharsets.UTF_8);
 
         StringBuilder soundsJson = new StringBuilder("{\n");
-        List<Path> oggFiles;
+        List<Path> audioFiles;
         try (var files = Files.list(songsFolder)) {
-            oggFiles = files.filter(p -> Files.isRegularFile(p) && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".ogg"))
-                    .sorted().toList();
+            audioFiles = files.filter(Files::isRegularFile)
+                    .filter(p -> {
+                        String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                        return name.endsWith(".ogg") || name.endsWith(".mp3");
+                    }).sorted().toList();
         }
         boolean first = true;
-        for (Path source : oggFiles) {
-            String base = source.getFileName().toString().replaceFirst("(?i)\\.ogg$", "");
+        for (Path source : audioFiles) {
+            String filename = source.getFileName().toString();
+            boolean mp3 = filename.toLowerCase(Locale.ROOT).endsWith(".mp3");
+            String base = filename.replaceFirst("(?i)\\.(ogg|mp3)$", "");
             String safe = base.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "_");
             if (safe.isBlank()) continue;
             String soundId = "tenesounds:" + safe;
             if (customSongs.containsValue(soundId)) {
-                getLogger().warning("Duplicate OGG filename after normalization, skipped: " + source.getFileName());
+                getLogger().warning("Duplicate audio filename after normalization, skipped: " + filename);
                 continue;
             }
-            Files.copy(source, soundsDir.resolve(safe + ".ogg"), StandardCopyOption.REPLACE_EXISTING);
-            customSongs.put("custom_" + safe, soundId);
+            Path playableFile = source;
+            if (mp3) {
+                playableFile = convertedDir.resolve(safe + ".ogg");
+                try {
+                    convertMp3ToOgg(source, playableFile);
+                    getLogger().info("Converted MP3: " + filename + " -> " + playableFile.getFileName());
+                } catch (Exception ex) {
+                    getLogger().warning("Could not convert MP3 " + filename + ": " + ex.getMessage());
+                    continue;
+                }
+            }
+            Files.copy(playableFile, soundsDir.resolve(safe + ".ogg"), StandardCopyOption.REPLACE_EXISTING);
+            String songKey = "custom_" + safe;
+            customSongs.put(songKey, soundId);
+            customSongFiles.put(songKey, playableFile);
             if (!first) soundsJson.append(",\n");
             first = false;
             int attenuationDistance = Math.max(1, (int) Math.round(getConfig().getDouble("speaker.radius", 15.0)));
@@ -284,7 +315,24 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
             }
         }
         resourcePackHash = MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(generatedZip));
-        getLogger().info("Found " + customSongs.size() + " custom OGG song(s). Resource pack generated at " + generatedZip);
+        getLogger().info("Found " + customSongs.size() + " custom audio track(s) (OGG/MP3). Resource pack generated at " + generatedZip);
+    }
+
+    private void convertMp3ToOgg(Path source, Path target) throws Exception {
+        AudioAttributes audio = new AudioAttributes();
+        audio.setCodec("libvorbis");
+        audio.setBitRate(128000);
+        // Mono is important for Minecraft's positional, jukebox-like attenuation.
+        audio.setChannels(1);
+        audio.setSamplingRate(44100);
+        EncodingAttributes attributes = new EncodingAttributes();
+        attributes.setOutputFormat("ogg");
+        attributes.setAudioAttributes(audio);
+        new Encoder().encode(new MultimediaObject(source.toFile()), target.toFile(), attributes);
+        if (!Files.isRegularFile(target) || Files.size(target) < 128) {
+            Files.deleteIfExists(target);
+            throw new IOException("FFmpeg produced an empty OGG file");
+        }
     }
 
     private String jsonEscape(String value) {
@@ -298,7 +346,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
             song.put("id", entry.getKey());
             song.put("name", "<light_purple>" + entry.getKey().substring("custom_".length()));
             song.put("sound", entry.getValue());
-            song.put("lore", List.of("<gray>Пользовательская OGG-песня"));
+            song.put("lore", List.of("<gray>Пользовательская песня (OGG/MP3)"));
             songs.add(song);
         }
         return songs;

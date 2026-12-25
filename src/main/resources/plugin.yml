@@ -1,9 +1,9 @@
 name: TeneSounds
-version: 1.1.0
+version: 1.2.0
 main: ru.tenewoy.tenesounds.TeneSounds
 api-version: '1.21'
 author: TENEWOY
-description: Music speaker with a song selection menu.
+description: Music speaker with OGG/MP3 custom song support.
 commands:
   tenesounds:
     description: TeneSounds commands
