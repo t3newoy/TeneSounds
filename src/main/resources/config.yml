@@ -1,0 +1,27 @@
+speaker:
+  material: JUKEBOX
+  display-name: "<gradient:#7c4dff:#00e5ff><bold>TeneSounds</bold></gradient>"
+  custom-model: "tenesounds:speaker"
+  radius: 15.0
+  volume: 1.0
+  pitch: 1.0
+menu:
+  title: "<gradient:#7c4dff:#00e5ff><bold>TeneSounds</bold></gradient> <dark_gray>• Музыка"
+  rows: 3
+songs:
+  - id: chill
+    name: "<aqua>Chill Beats"
+    sound: "minecraft:music_disc.otherside"
+    lore: ["<gray>Спокойный атмосферный трек"]
+  - id: bass
+    name: "<light_purple>Bass Mode"
+    sound: "minecraft:music_disc.pigstep"
+    lore: ["<gray>Более мощное басовое звучание"]
+  - id: retro
+    name: "<yellow>Retro"
+    sound: "minecraft:music_disc.5"
+    lore: ["<gray>Ретро-настроение"]
+  - id: wait
+    name: "<green>Wait"
+    sound: "minecraft:music_disc.wait"
+    lore: ["<gray>Лёгкий фоновый трек"]
