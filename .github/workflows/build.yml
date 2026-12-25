@@ -24,8 +24,8 @@ jobs:
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: TeneSounds-1.0.0
-          path: target/TeneSounds-1.0.0.jar
+          name: TeneSounds-1.1.0
+          path: target/TeneSounds-1.1.0.jar
       - name: Package resource pack
         run: cd resourcepack && zip -r ../TeneSounds-ResourcePack.zip .
       - name: Upload resource pack
