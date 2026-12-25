@@ -1,4 +1,23 @@
 {
-  "parent": "minecraft:item/generated",
-  "textures": { "layer0": "tenesounds:item/speaker" }
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "minecraft:block/note_block"
+  },
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [ 75, 45, 0 ],
+      "translation": [ 0, 2.5, 0 ],
+      "scale": [ 0.45, 0.45, 0.45 ]
+    },
+    "firstperson_righthand": {
+      "rotation": [ 0, 45, 0 ],
+      "translation": [ 0, 0, 0 ],
+      "scale": [ 0.4, 0.4, 0.4 ]
+    },
+    "gui": {
+      "rotation": [ 30, 225, 0 ],
+      "translation": [ 0, 0, 0 ],
+      "scale": [ 0.65, 0.65, 0.65 ]
+    }
+  }
 }
