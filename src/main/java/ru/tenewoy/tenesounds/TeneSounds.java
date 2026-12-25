@@ -229,6 +229,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         Files.createDirectories(soundsDir);
         Files.createDirectories(generatedPack.resolve("assets/tenesounds/items"));
         Files.createDirectories(generatedPack.resolve("assets/tenesounds/models/item"));
+        Files.createDirectories(generatedPack.resolve("assets/tenesounds/textures/item"));
         Files.writeString(generatedPack.resolve("assets/tenesounds/items/speaker.json"),
                 "{\n  \"model\": { \"type\": \"minecraft:model\", \"model\": \"tenesounds:item/speaker\" }\n}\n",
                 StandardCharsets.UTF_8);
