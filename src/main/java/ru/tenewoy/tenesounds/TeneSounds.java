@@ -39,20 +39,24 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
 
     private static final class Playback {
         final Location origin;
-        final String soundId;
-        final float volume;
+        String soundId;
+        float volume;
         final float pitch;
         final double radiusSquared;
+        int trackIndex;
+        int repeatMode;
         final Set<UUID> listeners = new HashSet<>();
         final Set<UUID> muted = new HashSet<>();
         BukkitTask task;
+        BukkitTask endTask;
 
-        Playback(Location origin, String soundId, float volume, float pitch, double radius) {
+        Playback(Location origin, String soundId, float volume, float pitch, double radius, int trackIndex) {
             this.origin = origin.clone();
             this.soundId = soundId;
             this.volume = volume;
             this.pitch = pitch;
             this.radiusSquared = radius * radius;
+            this.trackIndex = trackIndex;
         }
     }
 
@@ -83,6 +87,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         if (playback == null) return;
         activePlayback = null;
         if (playback.task != null) playback.task.cancel();
+        if (playback.endTask != null) playback.endTask.cancel();
         for (UUID id : new HashSet<>(playback.listeners)) {
             Player player = Bukkit.getPlayer(id);
             if (player != null) player.stopSound(playback.soundId, SoundCategory.RECORDS);
@@ -111,11 +116,101 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         }
     }
 
-    private void startPlayback(Location origin, String soundId, float volume, float pitch, double radius) {
+    private void startPlayback(Location origin, String soundId, float volume, float pitch, double radius, int trackIndex) {
         stopPlayback();
-        Playback playback = new Playback(origin, soundId, volume, pitch, radius);
+        Playback playback = new Playback(origin, soundId, volume, pitch, radius, trackIndex);
         activePlayback = playback;
         playback.task = Bukkit.getScheduler().runTaskTimer(this, () -> updatePlayback(playback), 0L, 5L);
+        scheduleTrackEnd(playback);
+    }
+
+    private void scheduleTrackEnd(Playback playback) {
+        if (playback.endTask != null) playback.endTask.cancel();
+        long seconds = trackDurationSeconds(playback.trackIndex);
+        if (seconds <= 0) return;
+        playback.endTask = Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (activePlayback != playback) return;
+            if (playback.repeatMode == 1) playTrack(playback, playback.trackIndex);
+            else if (playback.repeatMode == 2) {
+                List<Map<?, ?>> songs = getSongList();
+                if (!songs.isEmpty()) playTrack(playback, (playback.trackIndex + 1) % songs.size());
+            } else stopPlayback();
+        }, seconds * 20L);
+    }
+
+    private long trackDurationSeconds(int index) {
+        List<Map<?, ?>> songs = getSongList();
+        if (index < 0 || index >= songs.size()) return 0;
+        Object idObj = songs.get(index).get("id");
+        String id = idObj == null ? "" : idObj.toString();
+        if (id.startsWith("custom_")) {
+            Path file = songsFolder.resolve(id.substring("custom_".length()) + ".ogg");
+            try { return Math.max(1L, Math.round(readOggDuration(file))); }
+            catch (Exception ignored) { return 0; }
+        }
+        String sound = String.valueOf(songs.get(index).get("sound"));
+        String key = sound.substring(sound.lastIndexOf('.') + 1);
+        return switch (key) {
+            case "13" -> 178; case "cat" -> 185; case "blocks" -> 345; case "chirp" -> 185;
+            case "far" -> 174; case "mall" -> 197; case "mellohi" -> 96; case "stal" -> 150;
+            case "strad" -> 188; case "ward" -> 251; case "11" -> 71; case "wait" -> 238;
+            case "otherside" -> 195; case "5" -> 178; case "pigstep" -> 149; case "relic" -> 218;
+            default -> 0;
+        };
+    }
+
+    private double readOggDuration(Path file) throws IOException {
+        byte[] data = Files.readAllBytes(file);
+        int sampleRate = 0;
+        long lastGranule = 0;
+        for (int i = 0; i + 27 <= data.length; i++) {
+            if (data[i] != 'O' || data[i+1] != 'g' || data[i+2] != 'g' || data[i+3] != 'S') continue;
+            long granule = 0;
+            for (int j = 0; j < 8; j++) granule |= ((long) data[i + 6 + j] & 0xffL) << (8 * j);
+            if (granule >= 0) lastGranule = Math.max(lastGranule, granule);
+            int segments = data[i + 26] & 0xff;
+            int payload = i + 27 + segments;
+            if (payload + 16 <= data.length && sampleRate == 0) {
+                for (int p = payload; p + 15 < data.length && p < payload + 64; p++) {
+                    if (data[p] == 1 && data[p+1] == 'v' && data[p+2] == 'o' && data[p+3] == 'r'
+                            && data[p+4] == 'b' && data[p+5] == 'i' && data[p+6] == 's') {
+                        sampleRate = (data[p+11] & 0xff) | ((data[p+12] & 0xff) << 8)
+                                | ((data[p+13] & 0xff) << 16) | ((data[p+14] & 0xff) << 24);
+                        break;
+                    }
+                }
+            }
+        }
+        if (sampleRate <= 0 || lastGranule <= 0) throw new IOException("Invalid OGG stream");
+        return (double) lastGranule / sampleRate;
+    }
+
+    private void playTrack(Playback playback, int index) {
+        List<Map<?, ?>> songs = getSongList();
+        if (songs.isEmpty()) { stopPlayback(); return; }
+        index = Math.floorMod(index, songs.size());
+        Object soundObj = songs.get(index).get("sound");
+        if (soundObj == null) { stopPlayback(); return; }
+        for (UUID id : new HashSet<>(playback.listeners)) {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null) p.stopSound(playback.soundId, SoundCategory.RECORDS);
+        }
+        playback.listeners.clear();
+        playback.soundId = soundObj.toString();
+        playback.trackIndex = index;
+        updatePlayback(playback);
+        scheduleTrackEnd(playback);
+    }
+
+    private void adjustVolume(Playback playback, float delta) {
+        playback.volume = Math.max(0.0f, Math.min(2.0f, playback.volume + delta));
+        for (UUID id : new HashSet<>(playback.listeners)) {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null) {
+                p.stopSound(playback.soundId, SoundCategory.RECORDS);
+                p.playSound(playback.origin, playback.soundId, SoundCategory.RECORDS, playback.volume, playback.pitch);
+            }
+        }
     }
 
     private Component text(String value) { return mini.deserialize(value == null ? "" : value); }
@@ -300,10 +395,10 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         menuOrigins.put(player.getUniqueId(), origin.clone());
         int rows = Math.max(1, Math.min(6, getConfig().getInt("menu.rows", 3)));
         Inventory inventory = Bukkit.createInventory(null, rows * 9, menuTitle);
-        int slot = 10;
+        int slot = 0;
+        int songLimit = Math.max(0, inventory.getSize() - 9);
         for (Map<?, ?> song : getSongList()) {
-            while (slot < inventory.getSize() && slot % 9 == 8) slot += 3;
-            if (slot >= inventory.getSize()) break;
+            if (slot >= songLimit) break;
             Object rawId = song.get("id");
             String id = rawId == null ? "track" : rawId.toString();
             Object rawName = song.get("name");
@@ -319,12 +414,27 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
             disc.setItemMeta(meta);
             inventory.setItem(slot++, disc);
         }
-        ItemStack stop = new ItemStack(Material.BARRIER);
-        ItemMeta stopMeta = stop.getItemMeta();
-        stopMeta.displayName(text("<red><bold>Остановить музыку</bold>"));
-        stop.setItemMeta(stopMeta);
-        inventory.setItem(inventory.getSize() - 5, stop);
+        int control = inventory.getSize() - 9;
+        inventory.setItem(control, menuButton(Material.ARROW, "<yellow>Предыдущая песня", "<gray>Предыдущий трек"));
+        inventory.setItem(control + 1, menuButton(Material.REDSTONE, "<red>Громкость −", "<gray>Уменьшить громкость"));
+        inventory.setItem(control + 2, menuButton(Material.NOTE_BLOCK, "<aqua>Громкость", "<gray>Показать уровень громкости"));
+        inventory.setItem(control + 3, menuButton(Material.GLOWSTONE_DUST, "<green>Громкость +", "<gray>Увеличить громкость"));
+        Playback current = activePlayback;
+        int mode = current == null ? 0 : current.repeatMode;
+        String repeatLabel = mode == 1 ? "<light_purple>Повтор: трек" : mode == 2 ? "<light_purple>Повтор: плейлист" : "<gray>Повтор: выкл.";
+        inventory.setItem(control + 4, menuButton(Material.REPEATER, repeatLabel, "<gray>Нажми, чтобы сменить режим"));
+        inventory.setItem(control + 5, menuButton(Material.ARROW, "<yellow>Следующая песня", "<gray>Следующий трек"));
+        inventory.setItem(control + 7, menuButton(Material.BARRIER, "<red><bold>Остановить музыку</bold>", "<gray>Остановить воспроизведение"));
         player.openInventory(inventory);
+    }
+
+    private ItemStack menuButton(Material material, String name, String lore) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(text(name));
+        meta.lore(List.of(text(lore)));
+        item.setItemMeta(meta);
+        return item;
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -334,6 +444,24 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         event.setCancelled(true);
         ItemStack clicked = event.getCurrentItem();
         if (clicked == null || clicked.getType().isAir()) return;
+        int slot = event.getRawSlot();
+        int control = event.getView().getTopInventory().getSize() - 9;
+        Playback current = activePlayback;
+        if (slot >= control && slot < control + 9) {
+            if (current == null) { player.sendMessage(text("<red>Сейчас ничего не играет.")); return; }
+            if (slot == control) playTrack(current, current.trackIndex - 1);
+            else if (slot == control + 1) adjustVolume(current, -0.1f);
+            else if (slot == control + 2) player.sendMessage(text("<aqua>Громкость: <white>" + Math.round(current.volume * 100) + "%"));
+            else if (slot == control + 3) adjustVolume(current, 0.1f);
+            else if (slot == control + 4) {
+                current.repeatMode = (current.repeatMode + 1) % 3;
+                player.sendMessage(text("<light_purple>Режим повтора: " + (current.repeatMode == 0 ? "выключен" : current.repeatMode == 1 ? "текущий трек" : "весь плейлист")));
+                scheduleTrackEnd(current);
+            } else if (slot == control + 5) playTrack(current, current.trackIndex + 1);
+            else if (slot == control + 7) stopPlayback();
+            openMenu(player, current.origin);
+            return;
+        }
         if (clicked.getType() == Material.BARRIER) {
             Playback playback = activePlayback;
             if (playback != null) {
@@ -350,13 +478,17 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         Map<?, ?> selected = getSongList().stream()
                 .filter(song -> id.equals(String.valueOf(song.get("id")))).findFirst().orElse(null);
         if (selected == null || selected.get("sound") == null) return;
+        int trackIndex = -1;
+        List<Map<?, ?>> allSongs = getSongList();
+        for (int i = 0; i < allSongs.size(); i++) if (id.equals(String.valueOf(allSongs.get(i).get("id")))) { trackIndex = i; break; }
+        if (trackIndex < 0) return;
         String soundId = selected.get("sound").toString();
         Location origin = menuOrigins.remove(player.getUniqueId());
         if (origin == null) origin = player.getLocation();
         double radius = Math.max(1.0, getConfig().getDouble("speaker.radius", 15.0));
         float volume = (float) Math.max(0.0, getConfig().getDouble("speaker.volume", 1.0));
         float pitch = (float) Math.max(0.5, Math.min(2.0, getConfig().getDouble("speaker.pitch", 1.0)));
-        startPlayback(origin, soundId, volume, pitch, radius);
+        startPlayback(origin, soundId, volume, pitch, radius, trackIndex);
         player.sendMessage(text("<aqua>♫ Сейчас играет: <white>" + id));
         player.closeInventory();
     }
