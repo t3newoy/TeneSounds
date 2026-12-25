@@ -1,0 +1,164 @@
+package ru.tenewoy.tenesounds;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
+import org.bukkit.*;
+import org.bukkit.command.*;
+import org.bukkit.entity.Player;
+import org.bukkit.event.*;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.*;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.*;
+
+public final class TeneSounds extends JavaPlugin implements Listener, CommandExecutor {
+    private final MiniMessage mini = MiniMessage.miniMessage();
+    private NamespacedKey speakerKey, songKey;
+    private Component menuTitle;
+
+    @Override public void onEnable() {
+        saveDefaultConfig();
+        speakerKey = new NamespacedKey(this, "speaker");
+        songKey = new NamespacedKey(this, "song");
+        updateTitle();
+        getServer().getPluginManager().registerEvents(this, this);
+        Objects.requireNonNull(getCommand("tenesounds")).setExecutor(this);
+        getLogger().info("TeneSounds enabled.");
+    }
+
+    private Component text(String value) { return mini.deserialize(value == null ? "" : value); }
+    private void updateTitle() { menuTitle = text(getConfig().getString("menu.title", "<aqua>TeneSounds</aqua>")); }
+
+    private ItemStack createSpeaker() {
+        Material material = Material.matchMaterial(getConfig().getString("speaker.material", "JUKEBOX"));
+        ItemStack item = new ItemStack(material == null ? Material.JUKEBOX : material);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(text(getConfig().getString("speaker.display-name", "<aqua>TeneSounds</aqua>")));
+        meta.getPersistentDataContainer().set(speakerKey, PersistentDataType.BYTE, (byte) 1);
+        NamespacedKey model = NamespacedKey.fromString(getConfig().getString("speaker.custom-model", "tenesounds:speaker"));
+        if (model != null) meta.setItemModel(model);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private boolean isSpeaker(ItemStack item) {
+        return item != null && item.hasItemMeta()
+                && item.getItemMeta().getPersistentDataContainer().has(speakerKey, PersistentDataType.BYTE);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onSpeakerUse(PlayerInteractEvent event) {
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
+        if (!isSpeaker(event.getItem())) return;
+        event.setCancelled(true);
+        openMenu(event.getPlayer());
+    }
+
+    private void openMenu(Player player) {
+        int rows = Math.max(1, Math.min(6, getConfig().getInt("menu.rows", 3)));
+        Inventory inventory = Bukkit.createInventory(null, rows * 9, menuTitle);
+        int slot = 10;
+        for (Map<?, ?> song : getConfig().getMapList("songs")) {
+            while (slot < inventory.getSize() && slot % 9 == 8) slot += 3;
+            if (slot >= inventory.getSize()) break;
+            Object rawId = song.get("id");
+            String id = rawId == null ? "track" : rawId.toString();
+            Object rawName = song.get("name");
+            ItemStack disc = new ItemStack(Material.MUSIC_DISC_13);
+            ItemMeta meta = disc.getItemMeta();
+            meta.displayName(text(rawName == null ? id : rawName.toString()));
+            List<Component> lore = new ArrayList<>();
+            Object rawLore = song.get("lore");
+            if (rawLore instanceof List<?> lines) for (Object line : lines) lore.add(text(String.valueOf(line)));
+            lore.add(text("<dark_gray>Нажми, чтобы включить"));
+            meta.lore(lore);
+            meta.getPersistentDataContainer().set(songKey, PersistentDataType.STRING, id);
+            disc.setItemMeta(meta);
+            inventory.setItem(slot++, disc);
+        }
+        ItemStack stop = new ItemStack(Material.BARRIER);
+        ItemMeta stopMeta = stop.getItemMeta();
+        stopMeta.displayName(text("<red><bold>Остановить музыку</bold>"));
+        stop.setItemMeta(stopMeta);
+        inventory.setItem(inventory.getSize() - 5, stop);
+        player.openInventory(inventory);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onMenuClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (!event.getView().title().equals(menuTitle)) return;
+        event.setCancelled(true);
+        ItemStack clicked = event.getCurrentItem();
+        if (clicked == null || clicked.getType().isAir()) return;
+
+        if (clicked.getType() == Material.BARRIER) {
+            player.stopSound(SoundCategory.RECORDS);
+            player.sendMessage(text("<red>Музыка остановлена."));
+            player.closeInventory();
+            return;
+        }
+        String id = clicked.getItemMeta().getPersistentDataContainer().get(songKey, PersistentDataType.STRING);
+        if (id == null) return;
+        Map<?, ?> selected = getConfig().getMapList("songs").stream()
+                .filter(song -> id.equals(String.valueOf(song.get("id")))).findFirst().orElse(null);
+        if (selected == null || selected.get("sound") == null) return;
+        NamespacedKey soundKey = NamespacedKey.fromString(selected.get("sound").toString());
+        Sound sound = soundKey == null ? null : Registry.SOUNDS.get(soundKey);
+        if (sound == null) {
+            player.sendMessage(text("<red>Звук не найден: " + selected.get("sound")));
+            return;
+        }
+
+        Location origin = player.getLocation();
+        double radius = Math.max(1.0, getConfig().getDouble("speaker.radius", 15.0));
+        float volume = (float) Math.max(0.0, getConfig().getDouble("speaker.volume", 1.0));
+        float pitch = (float) Math.max(0.5, Math.min(2.0, getConfig().getDouble("speaker.pitch", 1.0)));
+        for (Player nearby : origin.getWorld().getPlayers()) {
+            if (nearby.getLocation().distanceSquared(origin) <= radius * radius)
+                nearby.playSound(origin, sound, SoundCategory.RECORDS, volume, pitch);
+        }
+        player.sendMessage(text("<aqua>♫ Сейчас играет: <white>" + id));
+        player.closeInventory();
+    }
+
+    @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length == 0) {
+            sender.sendMessage("§bTeneSounds §7- /tenesounds give <игрок> | reload");
+            return true;
+        }
+        if (!sender.hasPermission("tenesounds.admin")) {
+            sender.sendMessage("§cНет прав.");
+            return true;
+        }
+        if (args[0].equalsIgnoreCase("give")) {
+            if (args.length < 2) {
+                sender.sendMessage("§cИспользование: /tenesounds give <игрок>");
+                return true;
+            }
+            Player target = Bukkit.getPlayerExact(args[1]);
+            if (target == null) {
+                sender.sendMessage("§cИгрок не найден или не в сети.");
+                return true;
+            }
+            target.getInventory().addItem(createSpeaker()).values()
+                    .forEach(item -> target.getWorld().dropItemNaturally(target.getLocation(), item));
+            sender.sendMessage("§aКолонка выдана игроку " + target.getName() + ".");
+            return true;
+        }
+        if (args[0].equalsIgnoreCase("reload")) {
+            reloadConfig();
+            updateTitle();
+            sender.sendMessage("§aКонфигурация TeneSounds перезагружена.");
+            return true;
+        }
+        sender.sendMessage("§cНеизвестная команда.");
+        return true;
+    }
+}
