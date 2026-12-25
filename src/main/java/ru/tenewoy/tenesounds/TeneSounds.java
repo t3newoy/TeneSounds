@@ -12,30 +12,122 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.MessageDigest;
 import java.util.*;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 public final class TeneSounds extends JavaPlugin implements Listener, CommandExecutor {
     private final MiniMessage mini = MiniMessage.miniMessage();
+    private final Map<String, String> customSongs = new LinkedHashMap<>();
     private NamespacedKey speakerKey, songKey;
     private Component menuTitle;
+    private Path songsFolder, generatedPack, generatedZip;
+    private byte[] resourcePackHash;
 
     @Override public void onEnable() {
         saveDefaultConfig();
         speakerKey = new NamespacedKey(this, "speaker");
         songKey = new NamespacedKey(this, "song");
         updateTitle();
+        songsFolder = getDataFolder().toPath().resolve("songs");
+        generatedPack = getDataFolder().toPath().resolve("generated-resourcepack");
+        generatedZip = getDataFolder().toPath().resolve("TeneSounds-ResourcePack.zip");
+        try {
+            Files.createDirectories(songsFolder);
+            rebuildResourcePack();
+        } catch (Exception ex) {
+            getLogger().severe("Could not prepare custom songs/resource pack: " + ex.getMessage());
+            ex.printStackTrace();
+        }
         getServer().getPluginManager().registerEvents(this, this);
         Objects.requireNonNull(getCommand("tenesounds")).setExecutor(this);
-        getLogger().info("TeneSounds enabled.");
+        getLogger().info("TeneSounds enabled. Put .ogg files in " + songsFolder);
     }
 
     private Component text(String value) { return mini.deserialize(value == null ? "" : value); }
     private void updateTitle() { menuTitle = text(getConfig().getString("menu.title", "<aqua>TeneSounds</aqua>")); }
+
+    private void rebuildResourcePack() throws Exception {
+        customSongs.clear();
+        if (Files.exists(generatedPack)) {
+            try (var paths = Files.walk(generatedPack)) {
+                paths.sorted(Comparator.reverseOrder()).filter(p -> !p.equals(generatedPack)).forEach(p -> {
+                    try { Files.deleteIfExists(p); } catch (IOException ignored) {}
+                });
+            }
+        }
+        Path soundsDir = generatedPack.resolve("assets/tenesounds/sounds/music");
+        Files.createDirectories(soundsDir);
+        Files.writeString(generatedPack.resolve("pack.mcmeta"),
+                "{\n  \"pack\": {\n    \"min_format\": 75,\n    \"max_format\": 75,\n    \"description\": \"TeneSounds custom music\"\n  }\n}\n",
+                StandardCharsets.UTF_8);
+
+        StringBuilder soundsJson = new StringBuilder("{\n");
+        List<Path> oggFiles;
+        try (var files = Files.list(songsFolder)) {
+            oggFiles = files.filter(p -> Files.isRegularFile(p) && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".ogg"))
+                    .sorted().toList();
+        }
+        boolean first = true;
+        for (Path source : oggFiles) {
+            String base = source.getFileName().toString().replaceFirst("(?i)\\.ogg$", "");
+            String safe = base.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "_");
+            if (safe.isBlank()) continue;
+            String soundId = "tenesounds:" + safe;
+            if (customSongs.containsValue(soundId)) {
+                getLogger().warning("Duplicate OGG filename after normalization, skipped: " + source.getFileName());
+                continue;
+            }
+            Files.copy(source, soundsDir.resolve(safe + ".ogg"), StandardCopyOption.REPLACE_EXISTING);
+            customSongs.put("custom_" + safe, soundId);
+            if (!first) soundsJson.append(",\n");
+            first = false;
+            soundsJson.append("  \"").append(jsonEscape(safe)).append("\": { \"sounds\": [ { \"name\": \"tenesounds:music/")
+                    .append(jsonEscape(safe)).append("\", \"stream\": true } ] }");
+        }
+        soundsJson.append("\n}\n");
+        Files.writeString(generatedPack.resolve("assets/tenesounds/sounds.json"), soundsJson, StandardCharsets.UTF_8);
+
+        Files.deleteIfExists(generatedZip);
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(generatedZip));
+             var paths = Files.walk(generatedPack)) {
+            for (Path path : paths.filter(Files::isRegularFile).toList()) {
+                String entry = generatedPack.relativize(path).toString().replace(File.separatorChar, '/');
+                zip.putNextEntry(new ZipEntry(entry));
+                Files.copy(path, zip);
+                zip.closeEntry();
+            }
+        }
+        resourcePackHash = MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(generatedZip));
+        getLogger().info("Found " + customSongs.size() + " custom OGG song(s). Resource pack generated at " + generatedZip);
+    }
+
+    private String jsonEscape(String value) {
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private List<Map<?, ?>> getSongList() {
+        List<Map<?, ?>> songs = new ArrayList<>(getConfig().getMapList("songs"));
+        for (Map.Entry<String, String> entry : customSongs.entrySet()) {
+            Map<String, Object> song = new LinkedHashMap<>();
+            song.put("id", entry.getKey());
+            song.put("name", "<light_purple>" + entry.getKey().substring("custom_".length()));
+            song.put("sound", entry.getValue());
+            song.put("lore", List.of("<gray>Пользовательская OGG-песня"));
+            songs.add(song);
+        }
+        return songs;
+    }
 
     private ItemStack createSpeaker() {
         Material material = Material.matchMaterial(getConfig().getString("speaker.material", "JUKEBOX"));
@@ -65,23 +157,16 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         if (event.getHand() != EquipmentSlot.HAND) return;
         Action action = event.getAction();
         if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
-
         Block clicked = event.getClickedBlock();
         if (clicked != null && isSpeakerBlock(clicked)) {
             event.setCancelled(true);
             openMenu(event.getPlayer());
             return;
         }
-
         ItemStack held = event.getItem();
         if (!isSpeaker(held) || clicked == null || event.getBlockFace() == null) return;
-
         Block placeAt = clicked.getRelative(event.getBlockFace());
         if (!placeAt.getType().isAir() && !placeAt.isPassable()) return;
-        if (!event.getPlayer().hasPermission("tenesounds.admin") && !event.getPlayer().isOp()) {
-            // Placement is available to everyone; this check intentionally does not restrict it.
-        }
-
         event.setCancelled(true);
         placeAt.setType(Material.JUKEBOX, false);
         if (!(placeAt.getState() instanceof TileState state)) {
@@ -95,12 +180,9 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
             event.getPlayer().sendMessage(text("<red>Не удалось сохранить колонку."));
             return;
         }
-
         Player player = event.getPlayer();
         player.playSound(placeAt.getLocation(), Sound.BLOCK_WOOD_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
-        if (player.getGameMode() != GameMode.CREATIVE) {
-            held.setAmount(held.getAmount() - 1);
-        }
+        if (player.getGameMode() != GameMode.CREATIVE) held.setAmount(held.getAmount() - 1);
         player.sendMessage(text("<aqua>Колонка установлена! Нажми по ней ПКМ, чтобы открыть музыку."));
     }
 
@@ -112,11 +194,24 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         block.getWorld().dropItemNaturally(block.getLocation(), createSpeaker());
     }
 
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        String url = getConfig().getString("resource-pack-url", "").trim();
+        if (url.isEmpty() || resourcePackHash == null) return;
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (event.getPlayer().isOnline()) {
+                event.getPlayer().setResourcePack(url, resourcePackHash,
+                        getConfig().getBoolean("resource-pack-required", false),
+                        text("<aqua>Для пользовательской музыки TeneSounds нужен ресурс-пак."));
+            }
+        }, 20L);
+    }
+
     private void openMenu(Player player) {
         int rows = Math.max(1, Math.min(6, getConfig().getInt("menu.rows", 3)));
         Inventory inventory = Bukkit.createInventory(null, rows * 9, menuTitle);
         int slot = 10;
-        for (Map<?, ?> song : getConfig().getMapList("songs")) {
+        for (Map<?, ?> song : getSongList()) {
             while (slot < inventory.getSize() && slot % 9 == 8) slot += 3;
             if (slot >= inventory.getSize()) break;
             Object rawId = song.get("id");
@@ -149,7 +244,6 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         event.setCancelled(true);
         ItemStack clicked = event.getCurrentItem();
         if (clicked == null || clicked.getType().isAir()) return;
-
         if (clicked.getType() == Material.BARRIER) {
             player.stopSound(SoundCategory.RECORDS);
             player.sendMessage(text("<red>Музыка остановлена."));
@@ -158,23 +252,17 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         }
         String id = clicked.getItemMeta().getPersistentDataContainer().get(songKey, PersistentDataType.STRING);
         if (id == null) return;
-        Map<?, ?> selected = getConfig().getMapList("songs").stream()
+        Map<?, ?> selected = getSongList().stream()
                 .filter(song -> id.equals(String.valueOf(song.get("id")))).findFirst().orElse(null);
         if (selected == null || selected.get("sound") == null) return;
-        NamespacedKey soundKey = NamespacedKey.fromString(selected.get("sound").toString());
-        Sound sound = soundKey == null ? null : Registry.SOUNDS.get(soundKey);
-        if (sound == null) {
-            player.sendMessage(text("<red>Звук не найден: " + selected.get("sound")));
-            return;
-        }
-
+        String soundId = selected.get("sound").toString();
         Location origin = player.getLocation();
         double radius = Math.max(1.0, getConfig().getDouble("speaker.radius", 15.0));
         float volume = (float) Math.max(0.0, getConfig().getDouble("speaker.volume", 1.0));
         float pitch = (float) Math.max(0.5, Math.min(2.0, getConfig().getDouble("speaker.pitch", 1.0)));
         for (Player nearby : origin.getWorld().getPlayers()) {
             if (nearby.getLocation().distanceSquared(origin) <= radius * radius)
-                nearby.playSound(origin, sound, SoundCategory.RECORDS, volume, pitch);
+                nearby.playSound(origin, soundId, SoundCategory.RECORDS, volume, pitch);
         }
         player.sendMessage(text("<aqua>♫ Сейчас играет: <white>" + id));
         player.closeInventory();
@@ -207,7 +295,14 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         if (args[0].equalsIgnoreCase("reload")) {
             reloadConfig();
             updateTitle();
-            sender.sendMessage("§aКонфигурация TeneSounds перезагружена.");
+            try {
+                rebuildResourcePack();
+                sender.sendMessage("§aКонфигурация и OGG-песни TeneSounds перезагружены.");
+                sender.sendMessage("§7Ресурс-пак: plugins/TeneSounds/TeneSounds-ResourcePack.zip");
+            } catch (Exception ex) {
+                sender.sendMessage("§cОшибка создания ресурс-пака: " + ex.getMessage());
+                getLogger().severe("Could not rebuild resource pack: " + ex.getMessage());
+            }
             return true;
         }
         sender.sendMessage("§cНеизвестная команда.");
