@@ -109,9 +109,12 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         Files.deleteIfExists(generatedZip);
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(generatedZip));
              var paths = Files.walk(generatedPack)) {
-            for (Path path : paths.filter(Files::isRegularFile).toList()) {
+            for (Path path : paths.filter(Files::isRegularFile).sorted().toList()) {
                 String entry = generatedPack.relativize(path).toString().replace(File.separatorChar, '/');
-                zip.putNextEntry(new ZipEntry(entry));
+                ZipEntry zipEntry = new ZipEntry(entry);
+                // Stable timestamps make the ZIP SHA-1 identical across reloads/restarts.
+                zipEntry.setTime(0L);
+                zip.putNextEntry(zipEntry);
                 Files.copy(path, zip);
                 zip.closeEntry();
             }
