@@ -1,3 +1,9 @@
+# Put custom .ogg files in plugins/TeneSounds/songs/
+# Upload the generated TeneSounds-ResourcePack.zip to a direct-download HTTPS host
+# and paste its direct URL below. Leave blank to disable automatic pack delivery.
+resource-pack-url: ""
+resource-pack-required: false
+
 speaker:
   material: JUKEBOX
   display-name: "<gradient:#7c4dff:#00e5ff><bold>TeneSounds</bold></gradient>"
