@@ -1,0 +1,1 @@
+Add a PNG texture named speaker.png in this folder (suggested 32x32 or 64x64).
