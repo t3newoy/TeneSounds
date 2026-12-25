@@ -298,6 +298,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
                 """
                 {"parent":"tenesounds:block/speaker"}
                 """, StandardCharsets.UTF_8);
+        try (InputStream texture = getResource("speaker.png")) {
             if (texture != null) {
                 Files.copy(texture, generatedPack.resolve("assets/tenesounds/textures/item/speaker.png"), StandardCopyOption.REPLACE_EXISTING);
                 Files.copy(generatedPack.resolve("assets/tenesounds/textures/item/speaker.png"),
