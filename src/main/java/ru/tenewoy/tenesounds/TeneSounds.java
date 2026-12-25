@@ -293,10 +293,11 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
                 """;
         Files.writeString(generatedPack.resolve("assets/tenesounds/models/item/speaker.json"), speakerModel, StandardCharsets.UTF_8);
         Files.writeString(generatedPack.resolve("assets/tenesounds/models/block/speaker.json"),
-                speakerModel.replace("\\"front\\": \\"tenesounds:item/speaker\\"","\\"front\\": \\"tenesounds:block/speaker\\"").replaceFirst(",\\s*\\"display\\"\\s*:\\s*\\{[\\s\\S]*?\\n  }",""), StandardCharsets.UTF_8);
+                speakerModel.replace("tenesounds:item/speaker", "tenesounds:block/speaker"), StandardCharsets.UTF_8);
         Files.writeString(generatedPack.resolve("assets/minecraft/models/block/jukebox.json"),
-                "{\\"parent\\":\\"tenesounds:block/speaker\\"}", StandardCharsets.UTF_8);
-        try (InputStream texture = getResource("speaker.png")) {
+                """
+                {"parent":"tenesounds:block/speaker"}
+                """, StandardCharsets.UTF_8);
             if (texture != null) {
                 Files.copy(texture, generatedPack.resolve("assets/tenesounds/textures/item/speaker.png"), StandardCopyOption.REPLACE_EXISTING);
                 Files.copy(generatedPack.resolve("assets/tenesounds/textures/item/speaker.png"),
