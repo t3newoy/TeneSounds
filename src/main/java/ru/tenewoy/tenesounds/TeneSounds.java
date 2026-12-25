@@ -267,13 +267,14 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
                     "body": "minecraft:block/black_concrete",
                     "panel": "minecraft:block/gray_concrete",
                     "grille": "minecraft:block/light_gray_concrete",
-                    "purple": "minecraft:block/purple_concrete",
-                    "cyan": "minecraft:block/cyan_concrete",
+                    "purple": "minecraft:block/black_concrete",
+                    "cyan": "minecraft:block/gray_concrete",
                     "front": "tenesounds:item/speaker"
                   },
+                  "texture_size": [64, 64],
                   "elements": [
                     {"from":[1,1,3],"to":[15,14,13],"faces":{"north":{"texture":"#body"},"south":{"texture":"#body"},"east":{"texture":"#body"},"west":{"texture":"#body"},"up":{"texture":"#body"},"down":{"texture":"#body"}}},
-                    {"from":[2,2,2],"to":[14,13,3],"faces":{"north":{"texture":"#front","uv":[0,0,16,16]},"south":{"texture":"#panel"},"east":{"texture":"#panel"},"west":{"texture":"#panel"},"up":{"texture":"#panel"},"down":{"texture":"#panel"}}},
+                    {"from":[2,2,2],"to":[14,13,3],"faces":{"north":{"texture":"#front","uv":[0,0,64,64]},"south":{"texture":"#panel"},"east":{"texture":"#panel"},"west":{"texture":"#panel"},"up":{"texture":"#panel"},"down":{"texture":"#panel"}}},
                     {"from":[3,3,1],"to":[13,12,2],"faces":{"north":{"texture":"#grille"},"south":{"texture":"#panel"},"east":{"texture":"#panel"},"west":{"texture":"#panel"},"up":{"texture":"#panel"},"down":{"texture":"#panel"}}},
                     {"from":[4,4,0],"to":[12,11,1],"faces":{"north":{"texture":"#purple"},"south":{"texture":"#panel"},"east":{"texture":"#panel"},"west":{"texture":"#panel"},"up":{"texture":"#panel"},"down":{"texture":"#panel"}}},
                     {"from":[5,5,0],"to":[11,10,1],"faces":{"north":{"texture":"#grille"},"south":{"texture":"#panel"},"east":{"texture":"#panel"},"west":{"texture":"#panel"},"up":{"texture":"#panel"},"down":{"texture":"#panel"}}},
@@ -439,11 +440,14 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
             openMenu(event.getPlayer(), clicked.getLocation().add(0.5, 0.5, 0.5), false);
             return;
         }
-        ItemStack held = event.getItem();
+        Player player = event.getPlayer();
+        ItemStack held = event.getHand() == EquipmentSlot.OFF_HAND
+                ? player.getInventory().getItemInOffHand()
+                : player.getInventory().getItemInMainHand();
         if (!isSpeaker(held)) return;
         if (action == Action.RIGHT_CLICK_AIR) {
             event.setCancelled(true);
-            openMenu(event.getPlayer(), event.getPlayer().getLocation(), true);
+            openMenu(player, player.getLocation(), true);
             return;
         }
         if (clicked == null || event.getBlockFace() == null) return;
@@ -462,7 +466,6 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
             event.getPlayer().sendMessage(text("<red>Не удалось сохранить колонку."));
             return;
         }
-        Player player = event.getPlayer();
         player.playSound(placeAt.getLocation(), Sound.BLOCK_WOOD_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
         if (player.getGameMode() != GameMode.CREATIVE) held.setAmount(held.getAmount() - 1);
         player.sendMessage(text("<aqua>Колонка установлена! Нажми по ней ПКМ, чтобы открыть музыку."));
