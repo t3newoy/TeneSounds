@@ -68,6 +68,14 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         }
         Path soundsDir = generatedPack.resolve("assets/tenesounds/sounds/music");
         Files.createDirectories(soundsDir);
+        Files.createDirectories(generatedPack.resolve("assets/tenesounds/items"));
+        Files.createDirectories(generatedPack.resolve("assets/tenesounds/models/item"));
+        Files.writeString(generatedPack.resolve("assets/tenesounds/items/speaker.json"),
+                "{\\n  \\"model\\": { \\"type\\": \\"minecraft:model\\", \\"model\\": \\"tenesounds:item/speaker\\" }\\n}\\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(generatedPack.resolve("assets/tenesounds/models/item/speaker.json"),
+                "{\\n  \\"parent\\": \\"minecraft:block/cube_all\\",\\n  \\"textures\\": { \\"all\\": \\"minecraft:block/note_block\\" }\\n}\\n",
+                StandardCharsets.UTF_8);
         Files.writeString(generatedPack.resolve("pack.mcmeta"),
                 "{\n  \"pack\": {\n    \"min_format\": 75,\n    \"max_format\": 75,\n    \"description\": \"TeneSounds custom music\"\n  }\n}\n",
                 StandardCharsets.UTF_8);
