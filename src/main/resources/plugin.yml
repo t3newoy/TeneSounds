@@ -1,0 +1,15 @@
+name: TeneSounds
+version: 1.0.0
+main: ru.tenewoy.tenesounds.TeneSounds
+api-version: '1.21'
+author: TENEWOY
+description: Music speaker with a song selection menu.
+commands:
+  tenesounds:
+    description: TeneSounds commands
+    usage: /tenesounds <give|reload>
+    aliases: [tsounds, ts]
+permissions:
+  tenesounds.admin:
+    description: Allows giving speakers and reloading the plugin.
+    default: op
