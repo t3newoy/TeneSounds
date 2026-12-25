@@ -121,7 +121,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
     }
 
     private String jsonEscape(String value) {
-        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+        return value.replace("\\", "\\").replace("\"", "\"");
     }
 
     private List<Map<?, ?>> getSongList() {
