@@ -44,6 +44,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
 
     private static final class Playback {
         final Location origin;
+        final UUID carrierId;
         String soundId;
         float volume;
         final float pitch;
@@ -55,8 +56,9 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         BukkitTask task;
         BukkitTask endTask;
 
-        Playback(Location origin, String soundId, float volume, float pitch, double radius, int trackIndex) {
+        Playback(Location origin, UUID carrierId, String soundId, float volume, float pitch, double radius, int trackIndex) {
             this.origin = origin.clone();
+            this.carrierId = carrierId;
             this.soundId = soundId;
             this.volume = volume;
             this.pitch = pitch;
@@ -102,12 +104,21 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
 
     private void updatePlayback(Playback playback) {
         if (activePlayback != playback) return;
-        for (Player player : playback.origin.getWorld().getPlayers()) {
+        Player carrier = playback.carrierId == null ? null : Bukkit.getPlayer(playback.carrierId);
+        if (playback.carrierId != null && (carrier == null || !isSpeaker(carrier.getInventory().getItemInMainHand())
+                && !isSpeaker(carrier.getInventory().getItemInOffHand()))) {
+            stopPlayback();
+            return;
+        }
+        Location source = carrier == null ? playback.origin : carrier.getLocation();
+        for (Player player : source.getWorld().getPlayers()) {
             UUID id = player.getUniqueId();
-            boolean inRange = player.getLocation().distanceSquared(playback.origin) <= playback.radiusSquared;
+            boolean inRange = player.getLocation().distanceSquared(source) <= playback.radiusSquared;
             if (inRange && !playback.muted.contains(id)) {
-                if (playback.listeners.add(id))
-                    player.playSound(playback.origin, playback.soundId, SoundCategory.RECORDS, playback.volume, playback.pitch);
+                if (playback.listeners.add(id)) {
+                    if (carrier == null) player.playSound(source, playback.soundId, SoundCategory.RECORDS, playback.volume, playback.pitch);
+                    else player.playSound(carrier, playback.soundId, SoundCategory.RECORDS, playback.volume, playback.pitch);
+                }
             } else if (playback.listeners.remove(id)) {
                 player.stopSound(playback.soundId, SoundCategory.RECORDS);
             }
@@ -121,9 +132,9 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         }
     }
 
-    private void startPlayback(Location origin, String soundId, float volume, float pitch, double radius, int trackIndex) {
+    private void startPlayback(Location origin, UUID carrierId, String soundId, float volume, float pitch, double radius, int trackIndex) {
         stopPlayback();
-        Playback playback = new Playback(origin, soundId, volume, pitch, radius, trackIndex);
+        Playback playback = new Playback(origin, carrierId, soundId, volume, pitch, radius, trackIndex);
         activePlayback = playback;
         playback.task = Bukkit.getScheduler().runTaskTimer(this, () -> updatePlayback(playback), 0L, 5L);
         scheduleTrackEnd(playback);
@@ -388,7 +399,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         }
         ItemStack held = event.getItem();
         if (!isSpeaker(held)) return;
-        if (clicked == null && action == Action.RIGHT_CLICK_AIR) {
+        if (action == Action.RIGHT_CLICK_AIR) {
             event.setCancelled(true);
             openMenu(event.getPlayer(), event.getPlayer().getLocation());
             return;
@@ -536,11 +547,13 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         if (trackIndex < 0) return;
         String soundId = selected.get("sound").toString();
         Location origin = menuOrigins.remove(player.getUniqueId());
-        if (origin == null) origin = player.getLocation();
+        boolean carried = isSpeaker(player.getInventory().getItemInMainHand()) || isSpeaker(player.getInventory().getItemInOffHand());
+        UUID carrierId = carried ? player.getUniqueId() : null;
+        if (origin == null || carried) origin = player.getLocation();
         double radius = Math.max(1.0, getConfig().getDouble("speaker.radius", 15.0));
         float volume = (float) Math.max(0.0, getConfig().getDouble("speaker.volume", 1.0));
         float pitch = (float) Math.max(0.5, Math.min(2.0, getConfig().getDouble("speaker.pitch", 1.0)));
-        startPlayback(origin, soundId, volume, pitch, radius, trackIndex);
+        startPlayback(origin, carrierId, soundId, volume, pitch, radius, trackIndex);
         player.sendMessage(text("<aqua>♫ Сейчас играет: <white>" + id));
         player.closeInventory();
     }
