@@ -3,10 +3,13 @@ package ru.tenewoy.tenesounds;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.*;
+import org.bukkit.block.Block;
+import org.bukkit.block.TileState;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.*;
@@ -51,13 +54,62 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
                 && item.getItemMeta().getPersistentDataContainer().has(speakerKey, PersistentDataType.BYTE);
     }
 
+    private boolean isSpeakerBlock(Block block) {
+        if (block == null || block.getType() != Material.JUKEBOX) return false;
+        if (!(block.getState() instanceof TileState state)) return false;
+        return state.getPersistentDataContainer().has(speakerKey, PersistentDataType.BYTE);
+    }
+
     @EventHandler(ignoreCancelled = true)
     public void onSpeakerUse(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
         Action action = event.getAction();
         if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) return;
-        if (!isSpeaker(event.getItem())) return;
+
+        Block clicked = event.getClickedBlock();
+        if (clicked != null && isSpeakerBlock(clicked)) {
+            event.setCancelled(true);
+            openMenu(event.getPlayer());
+            return;
+        }
+
+        ItemStack held = event.getItem();
+        if (!isSpeaker(held) || clicked == null || event.getBlockFace() == null) return;
+
+        Block placeAt = clicked.getRelative(event.getBlockFace());
+        if (!placeAt.getType().isAir() && !placeAt.isPassable()) return;
+        if (!event.getPlayer().hasPermission("tenesounds.admin") && !event.getPlayer().isOp()) {
+            // Placement is available to everyone; this check intentionally does not restrict it.
+        }
+
         event.setCancelled(true);
-        openMenu(event.getPlayer());
+        placeAt.setType(Material.JUKEBOX, false);
+        if (!(placeAt.getState() instanceof TileState state)) {
+            placeAt.setType(Material.AIR, false);
+            event.getPlayer().sendMessage(text("<red>Не удалось установить колонку."));
+            return;
+        }
+        state.getPersistentDataContainer().set(speakerKey, PersistentDataType.BYTE, (byte) 1);
+        if (!state.update(true, false)) {
+            placeAt.setType(Material.AIR, false);
+            event.getPlayer().sendMessage(text("<red>Не удалось сохранить колонку."));
+            return;
+        }
+
+        Player player = event.getPlayer();
+        player.playSound(placeAt.getLocation(), Sound.BLOCK_WOOD_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+        if (player.getGameMode() != GameMode.CREATIVE) {
+            held.setAmount(held.getAmount() - 1);
+        }
+        player.sendMessage(text("<aqua>Колонка установлена! Нажми по ней ПКМ, чтобы открыть музыку."));
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onSpeakerBreak(BlockBreakEvent event) {
+        Block block = event.getBlock();
+        if (!isSpeakerBlock(block)) return;
+        event.setDropItems(false);
+        block.getWorld().dropItemNaturally(block.getLocation(), createSpeaker());
     }
 
     private void openMenu(Player player) {
