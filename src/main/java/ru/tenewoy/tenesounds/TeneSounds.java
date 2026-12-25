@@ -209,8 +209,8 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (event.getPlayer().isOnline()) {
                 event.getPlayer().setResourcePack(url, resourcePackHash,
-                        getConfig().getBoolean("resource-pack-required", false),
-                        text("<aqua>Для пользовательской музыки TeneSounds нужен ресурс-пак."));
+                        text("<aqua>Для пользовательской музыки TeneSounds нужен ресурс-пак."),
+                        getConfig().getBoolean("resource-pack-required", false));
             }
         }, 20L);
     }
