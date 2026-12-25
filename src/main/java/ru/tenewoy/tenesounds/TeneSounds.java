@@ -17,6 +17,7 @@ import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -33,6 +34,26 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
     private Component menuTitle;
     private Path songsFolder, generatedPack, generatedZip;
     private byte[] resourcePackHash;
+    private Playback activePlayback;
+
+    private static final class Playback {
+        final Location origin;
+        final String soundId;
+        final float volume;
+        final float pitch;
+        final double radiusSquared;
+        final Set<UUID> listeners = new HashSet<>();
+        final Set<UUID> muted = new HashSet<>();
+        BukkitTask task;
+
+        Playback(Location origin, String soundId, float volume, float pitch, double radius) {
+            this.origin = origin.clone();
+            this.soundId = soundId;
+            this.volume = volume;
+            this.pitch = pitch;
+            this.radiusSquared = radius * radius;
+        }
+    }
 
     @Override public void onEnable() {
         saveDefaultConfig();
@@ -52,6 +73,48 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         getServer().getPluginManager().registerEvents(this, this);
         Objects.requireNonNull(getCommand("tenesounds")).setExecutor(this);
         getLogger().info("TeneSounds enabled. Put .ogg files in " + songsFolder);
+    }
+
+    @Override public void onDisable() { stopPlayback(); }
+
+    private void stopPlayback() {
+        Playback playback = activePlayback;
+        if (playback == null) return;
+        activePlayback = null;
+        if (playback.task != null) playback.task.cancel();
+        for (UUID id : new HashSet<>(playback.listeners)) {
+            Player player = Bukkit.getPlayer(id);
+            if (player != null) player.stopSound(playback.soundId, SoundCategory.RECORDS);
+        }
+        playback.listeners.clear();
+    }
+
+    private void updatePlayback(Playback playback) {
+        if (activePlayback != playback) return;
+        for (Player player : playback.origin.getWorld().getPlayers()) {
+            UUID id = player.getUniqueId();
+            boolean inRange = player.getLocation().distanceSquared(playback.origin) <= playback.radiusSquared;
+            if (inRange && !playback.muted.contains(id)) {
+                if (playback.listeners.add(id))
+                    player.playSound(playback.origin, playback.soundId, SoundCategory.RECORDS, playback.volume, playback.pitch);
+            } else if (playback.listeners.remove(id)) {
+                player.stopSound(playback.soundId, SoundCategory.RECORDS);
+            }
+        }
+        for (UUID id : new HashSet<>(playback.listeners)) {
+            Player player = Bukkit.getPlayer(id);
+            if (player == null || !player.getWorld().equals(playback.origin.getWorld())) {
+                if (player != null) player.stopSound(playback.soundId, SoundCategory.RECORDS);
+                playback.listeners.remove(id);
+            }
+        }
+    }
+
+    private void startPlayback(Location origin, String soundId, float volume, float pitch, double radius) {
+        stopPlayback();
+        Playback playback = new Playback(origin, soundId, volume, pitch, radius);
+        activePlayback = playback;
+        playback.task = Bukkit.getScheduler().runTaskTimer(this, () -> updatePlayback(playback), 0L, 5L);
     }
 
     private Component text(String value) { return mini.deserialize(value == null ? "" : value); }
@@ -100,8 +163,9 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
             customSongs.put("custom_" + safe, soundId);
             if (!first) soundsJson.append(",\n");
             first = false;
+            int attenuationDistance = Math.max(1, (int) Math.round(getConfig().getDouble("speaker.radius", 15.0)));
             soundsJson.append("  \"").append(jsonEscape(safe)).append("\": { \"sounds\": [ { \"name\": \"tenesounds:music/")
-                    .append(jsonEscape(safe)).append("\", \"stream\": true } ] }");
+                    .append(jsonEscape(safe)).append("\", \"stream\": true, \"attenuation_distance\": ").append(attenuationDistance).append(" } ] }");
         }
         soundsJson.append("\n}\n");
         Files.writeString(generatedPack.resolve("assets/tenesounds/sounds.json"), soundsJson, StandardCharsets.UTF_8);
@@ -256,7 +320,12 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         ItemStack clicked = event.getCurrentItem();
         if (clicked == null || clicked.getType().isAir()) return;
         if (clicked.getType() == Material.BARRIER) {
-            player.stopSound(SoundCategory.RECORDS);
+            Playback playback = activePlayback;
+            if (playback != null) {
+                playback.listeners.remove(player.getUniqueId());
+                playback.muted.add(player.getUniqueId());
+                player.stopSound(playback.soundId, SoundCategory.RECORDS);
+            }
             player.sendMessage(text("<red>Музыка остановлена."));
             player.closeInventory();
             return;
@@ -271,10 +340,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         double radius = Math.max(1.0, getConfig().getDouble("speaker.radius", 15.0));
         float volume = (float) Math.max(0.0, getConfig().getDouble("speaker.volume", 1.0));
         float pitch = (float) Math.max(0.5, Math.min(2.0, getConfig().getDouble("speaker.pitch", 1.0)));
-        for (Player nearby : origin.getWorld().getPlayers()) {
-            if (nearby.getLocation().distanceSquared(origin) <= radius * radius)
-                nearby.playSound(origin, soundId, SoundCategory.RECORDS, volume, pitch);
-        }
+        startPlayback(origin, soundId, volume, pitch, radius);
         player.sendMessage(text("<aqua>♫ Сейчас играет: <white>" + id));
         player.closeInventory();
     }
