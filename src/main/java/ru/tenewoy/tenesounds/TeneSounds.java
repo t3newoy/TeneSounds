@@ -35,6 +35,7 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
     private Path songsFolder, generatedPack, generatedZip;
     private byte[] resourcePackHash;
     private Playback activePlayback;
+    private final Map<UUID, Location> menuOrigins = new HashMap<>();
 
     private static final class Playback {
         final Location origin;
@@ -164,8 +165,8 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
             if (!first) soundsJson.append(",\n");
             first = false;
             int attenuationDistance = Math.max(1, (int) Math.round(getConfig().getDouble("speaker.radius", 15.0)));
-            soundsJson.append("  \"").append(jsonEscape(safe)).append("\": { \"sounds\": [ { \"name\": \"tenesounds:music/")
-                    .append(jsonEscape(safe)).append("\", \"stream\": true, \"attenuation_distance\": ").append(attenuationDistance).append(" } ] }");
+            soundsJson.append("  \"").append(jsonEscape(safe)).append("\": { \"attenuation_distance\": ").append(attenuationDistance).append(", \"sounds\": [ { \"name\": \"tenesounds:music/")
+                    .append(jsonEscape(safe)).append("\", \"stream\": true } ] }");
         }
         soundsJson.append("\n}\n");
         Files.writeString(generatedPack.resolve("assets/tenesounds/sounds.json"), soundsJson, StandardCharsets.UTF_8);
@@ -235,11 +236,17 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         Block clicked = event.getClickedBlock();
         if (clicked != null && isSpeakerBlock(clicked)) {
             event.setCancelled(true);
-            openMenu(event.getPlayer());
+            openMenu(event.getPlayer(), clicked.getLocation().add(0.5, 0.5, 0.5));
             return;
         }
         ItemStack held = event.getItem();
-        if (!isSpeaker(held) || clicked == null || event.getBlockFace() == null) return;
+        if (!isSpeaker(held)) return;
+        if (clicked == null && action == Action.RIGHT_CLICK_AIR) {
+            event.setCancelled(true);
+            openMenu(event.getPlayer(), event.getPlayer().getLocation());
+            return;
+        }
+        if (clicked == null || event.getBlockFace() == null) return;
         Block placeAt = clicked.getRelative(event.getBlockFace());
         if (!placeAt.getType().isAir() && !placeAt.isPassable()) return;
         event.setCancelled(true);
@@ -265,6 +272,13 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
     public void onSpeakerBreak(BlockBreakEvent event) {
         Block block = event.getBlock();
         if (!isSpeakerBlock(block)) return;
+        Playback playback = activePlayback;
+        if (playback != null && playback.origin.getWorld().equals(block.getWorld())
+                && playback.origin.getBlockX() == block.getX()
+                && playback.origin.getBlockY() == block.getY()
+                && playback.origin.getBlockZ() == block.getZ()) {
+            stopPlayback();
+        }
         event.setDropItems(false);
         block.getWorld().dropItemNaturally(block.getLocation(), createSpeaker());
     }
@@ -282,7 +296,8 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         }, 20L);
     }
 
-    private void openMenu(Player player) {
+    private void openMenu(Player player, Location origin) {
+        menuOrigins.put(player.getUniqueId(), origin.clone());
         int rows = Math.max(1, Math.min(6, getConfig().getInt("menu.rows", 3)));
         Inventory inventory = Bukkit.createInventory(null, rows * 9, menuTitle);
         int slot = 10;
@@ -336,7 +351,8 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
                 .filter(song -> id.equals(String.valueOf(song.get("id")))).findFirst().orElse(null);
         if (selected == null || selected.get("sound") == null) return;
         String soundId = selected.get("sound").toString();
-        Location origin = player.getLocation();
+        Location origin = menuOrigins.remove(player.getUniqueId());
+        if (origin == null) origin = player.getLocation();
         double radius = Math.max(1.0, getConfig().getDouble("speaker.radius", 15.0));
         float volume = (float) Math.max(0.0, getConfig().getDouble("speaker.volume", 1.0));
         float pitch = (float) Math.max(0.5, Math.min(2.0, getConfig().getDouble("speaker.pitch", 1.0)));
