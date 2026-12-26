@@ -191,8 +191,8 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
                 for (int p = payload; p + 15 < data.length && p < payload + 64; p++) {
                     if (data[p] == 1 && data[p+1] == 'v' && data[p+2] == 'o' && data[p+3] == 'r'
                             && data[p+4] == 'b' && data[p+5] == 'i' && data[p+6] == 's') {
-                        sampleRate = (data[p+11] & 0xff) | ((data[p+12] & 0xff) << 8)
-                                | ((data[p+13] & 0xff) << 16) | ((data[p+14] & 0xff) << 24);
+                        sampleRate = (data[p+12] & 0xff) | ((data[p+13] & 0xff) << 8)
+                                | ((data[p+14] & 0xff) << 16) | ((data[p+15] & 0xff) << 24);
                         break;
                     }
                 }
