@@ -261,6 +261,18 @@ public final class TeneSounds extends JavaPlugin implements Listener, CommandExe
         Files.writeString(generatedPack.resolve("assets/tenesounds/items/speaker.json"),
                 "{\n  \"model\": { \"type\": \"minecraft:model\", \"model\": \"tenesounds:item/speaker\" }\n}\n",
                 StandardCharsets.UTF_8);
+        Files.writeString(generatedPack.resolve("assets/tenesounds/models/item/speaker.json"),
+                """
+                {
+                  "parent": "tenesounds:block/speaker",
+                  "display": {
+                    "thirdperson_righthand": { "rotation": [ 75, 45, 0 ], "translation": [ 0, 2.5, 0 ], "scale": [ 0.65, 0.65, 0.65 ] },
+                    "firstperson_righthand": { "rotation": [ 0, 45, 0 ], "translation": [ 0, 0, 0 ], "scale": [ 0.7, 0.7, 0.7 ] },
+                    "gui": { "rotation": [ 0, 0, 0 ], "translation": [ 0, 0, 0 ], "scale": [ 1, 1, 1 ] },
+                    "ground": { "rotation": [ 0, 0, 0 ], "translation": [ 0, 2, 0 ], "scale": [ 0.5, 0.5, 0.5 ] }
+                  }
+                }
+                """, StandardCharsets.UTF_8);
         String speakerModel = """
                 {
                   "textures": {
