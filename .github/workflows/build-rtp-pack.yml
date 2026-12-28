@@ -1,0 +1,27 @@
+name: Build TENE RTP Resource Pack
+
+on:
+  push:
+    paths:
+      - ".github/workflows/build-rtp-pack.yml"
+      - "scripts/build_rtp_pack.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Pillow
+        run: python -m pip install Pillow
+      - name: Build resource pack
+        run: python scripts/build_rtp_pack.py
+      - name: Upload resource pack
+        uses: actions/upload-artifact@v4
+        with:
+          name: TENE-RTP-ResourcePack
+          path: dist/TENE-RTP-ResourcePack.zip
+          if-no-files-found: error
